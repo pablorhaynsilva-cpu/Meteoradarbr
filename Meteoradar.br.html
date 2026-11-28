@@ -1,0 +1,814 @@
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>BRASIL METEO RADAR</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#06121d;color:#eaf5ff;
+ font-family:Arial,sans-serif;
+}
+header{
+ padding:20px 15px;background:#0c2032;
+ border-bottom:1px solid #24445c;
+}
+header h1{margin:0;color:#39bdf5;font-size:25px}
+header p{margin:8px 0 0;color:#9eb4c6;font-size:13px}
+.container{padding:12px;max-width:900px;margin:auto}
+.panel{
+ background:#11263b;border:1px solid #29465e;
+ border-radius:17px;padding:15px;margin-bottom:14px;
+}
+.panel h2{font-size:18px;margin:0 0 14px}
+button,input,select{
+ font:inherit;
+}
+button{
+ background:#19354d;color:white;border:1px solid #365a73;
+ border-radius:10px;padding:12px;cursor:pointer;
+}
+button:active{opacity:.7}
+button.active{background:#0789c4;border-color:#28c4ff}
+input,select{
+ background:#071927;color:white;border:1px solid #36536a;
+ border-radius:10px;padding:13px;width:100%;outline:none;
+}
+.small{font-size:12px;color:#a8bbca}
+.status{font-size:13px;color:#9eb8c9;margin-top:10px}
+#map{
+ height:490px;width:100%;border-radius:13px;
+ background:#d5e4e9;z-index:1;
+}
+.map-toolbar{
+ display:flex;gap:8px;flex-wrap:wrap;
+ margin-bottom:12px;align-items:center;
+}
+.map-toolbar button{padding:10px}
+.map-mode #map{
+ position:fixed;inset:0;width:100%;height:100dvh;
+ border-radius:0;z-index:1000;
+}
+.map-mode .map-overlay{
+ display:flex;position:fixed;z-index:1100;
+ top:10px;left:10px;right:10px;
+ justify-content:space-between;pointer-events:none;
+}
+.map-mode .map-overlay>*{pointer-events:auto}
+.map-mode #history{
+ position:fixed;z-index:1100;bottom:22px;
+ left:10px;right:10px;margin:0;
+ background:rgba(10,32,49,.66);
+ backdrop-filter:blur(8px);
+}
+.map-mode .container{display:none}
+.map-overlay{display:none}
+#history{
+ background:rgba(13,36,55,.75);
+ backdrop-filter:blur(7px);
+}
+.history-buttons{
+ display:grid;grid-template-columns:1fr 1fr;gap:8px;
+}
+.history-buttons button{padding:13px 5px}
+input[type=range]{padding:0;accent-color:#20b9f5}
+.history-times{
+ display:flex;justify-content:space-between;
+ color:#a8bdce;font-size:11px;margin-top:8px;
+}
+.city-results{
+ display:flex;flex-direction:column;gap:5px;margin-top:8px;
+}
+.city-results button{text-align:left}
+.legend{
+ display:flex;gap:14px;flex-wrap:wrap;
+ font-size:12px;color:#b8cad7;margin-top:12px;
+}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+#skewCanvas{
+ width:100%;height:570px;display:block;
+ background:#061927;border:1px solid #36536a;
+ border-radius:12px;
+}
+.metrics{
+ display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px;
+}
+.metric{background:#071a29;padding:13px;border-radius:10px}
+.metric strong{display:block;font-size:19px;margin-top:7px}
+footer{text-align:center;color:#7e9bae;padding:20px;font-size:12px}
+@media(max-width:420px){
+ #map{height:440px}
+ #skewCanvas{height:490px}
+ .panel{padding:12px}
+ header h1{font-size:22px}
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>🌧️ BRASIL METEO RADAR</h1>
+<p>CENTRAL DE MONITORAMENTO METEOROLÓGICO</p>
+</header>
+
+<div class="container">
+
+<section class="panel">
+<h2>📍 LOCALIZAÇÃO</h2>
+<input id="cityInput" placeholder="Digite uma cidade. Ex: Nova Friburgo">
+<div style="margin-top:9px">
+<button onclick="searchCity()" style="width:100%">🔎 Buscar cidade</button>
+</div>
+<div id="cityResults" class="city-results"></div>
+<p id="cityStatus" class="status">Nenhuma cidade selecionada.</p>
+</section>
+
+<section class="panel" id="mapPanel">
+<h2>🗺️ MAPA METEOROLÓGICO</h2>
+
+<div class="map-toolbar">
+<button onclick="goBrazil()">🇧🇷 Brasil</button>
+<button onclick="toggleMunicipal()" id="municipalBtn">🟢 Fronteiras: OFF</button>
+<button onclick="toggleMapFullscreen()" id="fullscreenBtn">⛶ Tela cheia</button>
+<button onclick="refreshRadar()">↻ Atualizar</button>
+</div>
+
+<div id="map"></div>
+
+<div class="legend">
+<span><i class="dot" style="background:#168bd4"></i>Chuva fraca</span>
+<span><i class="dot" style="background:#19d7e9"></i>Chuva moderada</span>
+<span><i class="dot" style="background:#f2d32c"></i>Chuva forte</span>
+<span><i class="dot" style="background:#f07824"></i>Chuva muito forte</span>
+</div>
+
+<p id="radarStatus" class="status">Preparando conexão com o radar...</p>
+</section>
+
+<section class="panel" id="history">
+<h2>⏳ HISTÓRICO DA CHUVA</h2>
+<div class="history-buttons">
+<button onclick="playHistory()" id="playBtn">▶ Reproduzir</button>
+<button onclick="showLatest()">⏭ Agora</button>
+<button onclick="previousFrame()">◀ Voltar</button>
+<button onclick="nextFrame()">Avançar ▶</button>
+</div>
+<div style="margin-top:17px">
+<input type="range" id="timeline" min="0" max="0" value="0"
+oninput="selectFrame(this.value)">
+</div>
+<div class="history-times">
+<span id="oldTime">--:--</span>
+<span id="currentTime">--:--</span>
+<span id="newTime">--:--</span>
+</div>
+<p class="small" id="historyStatus">
+O histórico apresenta as imagens anteriores disponibilizadas pela API.
+</p>
+</section>
+
+<section class="panel">
+<h2>🌡️ DIAGRAMA SKEW-T</h2>
+
+<select id="skewTime" onchange="loadSkew()">
+<option value="0">Agora</option>
+<option value="1">Próxima hora</option>
+<option value="3">Daqui a 3 horas</option>
+<option value="6">Daqui a 6 horas</option>
+<option value="12">Daqui a 12 horas</option>
+<option value="24">Daqui a 24 horas</option>
+</select>
+
+<div style="margin-top:13px">
+<canvas id="skewCanvas"></canvas>
+</div>
+
+<div class="legend">
+<span>🔴 Temperatura</span>
+<span>🟢 Ponto de orvalho</span>
+</div>
+
+<div class="metrics">
+<div class="metric">
+<span class="small">Temperatura em 850 hPa</span>
+<strong id="temp850">--</strong>
+</div>
+<div class="metric">
+<span class="small">Temperatura em 500 hPa</span>
+<strong id="temp500">--</strong>
+</div>
+<div class="metric">
+<span class="small">Ponto de orvalho em 850 hPa</span>
+<strong id="dew850">--</strong>
+</div>
+<div class="metric">
+<span class="small">Ponto de orvalho em 500 hPa</span>
+<strong id="dew500">--</strong>
+</div>
+</div>
+<p id="skewStatus" class="status">Selecione uma cidade para consultar a sondagem modelada.</p>
+<p class="small">Sondagem atmosférica estimada por modelo meteorológico, não é uma radiossondagem observada.</p>
+</section>
+
+</div>
+
+<div class="map-overlay" id="mapOverlay">
+<strong style="background:#102b42dd;padding:12px;border-radius:10px">🌧️ BRASIL METEO RADAR</strong>
+<button onclick="toggleMapFullscreen()" class="active">↩ Voltar</button>
+</div>
+
+<footer>
+BRASIL METEO RADAR • Dados de precipitação: RainViewer • Meteorologia: Open-Meteo
+</footer>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+"use strict";
+
+/* CONFIGURAÇÕES */
+
+const DEFAULT_CITY={
+ name:"Brasília",admin1:"Distrito Federal",
+ latitude:-15.7939,longitude:-47.8828
+};
+
+const PRESSURES=[
+ 1000,925,850,700,600,500,400,300,250,200,150,100
+];
+
+let selectedCity=DEFAULT_CITY;
+let map=null;
+let radarFrames=[];
+let radarLayer=null;
+let municipalLayer=null;
+let municipalVisible=false;
+let playing=false;
+let playTimer=null;
+let currentFrame=0;
+let mapFullscreen=false;
+let radarHost="";
+let radarLoading=false;
+
+/* UTILIDADES */
+
+async function fetchJSON(url,timeout=12000){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),timeout);
+ try{
+  const response=await fetch(url,{signal:controller.signal,cache:"no-store"});
+  if(!response.ok)throw new Error("HTTP "+response.status);
+  return await response.json();
+ }finally{
+  clearTimeout(timer);
+ }
+}
+
+function status(id,message){
+ document.getElementById(id).textContent=message;
+}
+
+function formatTime(timestamp){
+ return new Date(timestamp*1000).toLocaleTimeString("pt-BR",{
+  hour:"2-digit",minute:"2-digit"
+ });
+}
+
+function formatDate(timestamp){
+ return new Date(timestamp*1000).toLocaleDateString("pt-BR",{
+  day:"2-digit",month:"2-digit"
+ });
+}
+
+/* MAPA */
+
+function initializeMap(){
+ if(map)return;
+
+ map=L.map("map",{zoomControl:true}).setView([-14.2,-52],4);
+
+ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{
+  maxZoom:19,
+  attribution:'© OpenStreetMap contributors'
+ }).addTo(map);
+
+ map.whenReady(()=>{
+  setTimeout(()=>map.invalidateSize(),300);
+ });
+}
+
+function goBrazil(){
+ if(!map)return;
+ map.setView([-14.2,-52],4);
+}
+
+function toggleMapFullscreen(){
+ mapFullscreen=!mapFullscreen;
+ document.body.classList.toggle("map-mode",mapFullscreen);
+
+ document.getElementById("fullscreenBtn").textContent=
+ mapFullscreen?"⛶ Sair da tela cheia":"⛶ Tela cheia";
+
+ document.getElementById("mapOverlay").style.display=
+ mapFullscreen?"flex":"none";
+
+ setTimeout(()=>map.invalidateSize(),250);
+}
+
+function updateRadarLayer(){
+ if(!map||!radarFrames.length)return;
+
+ if(radarLayer){
+  map.removeLayer(radarLayer);
+  radarLayer=null;
+ }
+
+ const frame=radarFrames[currentFrame];
+
+ const url=
+ radarHost+frame.path+
+ "/256/{z}/{x}/{y}/2/1_1.png";
+
+ radarLayer=L.tileLayer(url,{
+  opacity:.80,
+  maxZoom:7,
+  minZoom:0,
+  tileSize:256,
+  attribution:'Weather data © RainViewer',
+  errorTileUrl:""
+ }).addTo(map);
+
+ radarLayer.on("tileerror",()=>{
+  status("radarStatus",
+   "Alguns blocos de radar não estão disponíveis nesta região ou neste horário.");
+ });
+
+ status("radarStatus",
+  "Imagem do radar: "+formatDate(frame.time)+" às "+formatTime(frame.time));
+}
+
+/* API RAINVIEWER */
+
+async function refreshRadar(){
+ if(radarLoading)return;
+ radarLoading=true;
+ status("radarStatus","Atualizando dados do radar...");
+
+ try{
+  const data=await fetchJSON(
+   "https://api.rainviewer.com/public/weather-maps.json"
+  );
+
+  if(!data.host||!data.radar||!Array.isArray(data.radar.past)){
+   throw new Error("Formato de dados não reconhecido.");
+  }
+
+  radarHost=data.host;
+  radarFrames=data.radar.past.filter(
+   f=>f.path&&Number.isFinite(f.time)
+  );
+
+  if(!radarFrames.length)throw new Error("Nenhuma imagem histórica disponível.");
+
+  currentFrame=radarFrames.length-1;
+
+  const timeline=document.getElementById("timeline");
+  timeline.max=radarFrames.length-1;
+  timeline.value=currentFrame;
+
+  updateHistoryLabels();
+  updateRadarLayer();
+
+  status("historyStatus",
+   radarFrames.length+" imagens históricas disponíveis. Intervalos aproximados de 10 minutos.");
+
+ }catch(error){
+  console.error(error);
+  status("radarStatus",
+   "Não foi possível obter o radar. Verifique a internet e tente novamente.");
+ }finally{
+  radarLoading=false;
+ }
+}
+
+function updateHistoryLabels(){
+ if(!radarFrames.length)return;
+
+ const first=radarFrames[0];
+ const last=radarFrames[radarFrames.length-1];
+ const middle=radarFrames[Math.floor(radarFrames.length/2)];
+
+ document.getElementById("oldTime").textContent=
+ formatDate(first.time)+" "+formatTime(first.time);
+
+ document.getElementById("currentTime").textContent=
+ formatDate(middle.time)+" "+formatTime(middle.time);
+
+ document.getElementById("newTime").textContent=
+ formatDate(last.time)+" "+formatTime(last.time);
+}
+
+function selectFrame(value){
+ if(!radarFrames.length)return;
+ stopHistory();
+ currentFrame=Number(value);
+ document.getElementById("timeline").value=currentFrame;
+ updateRadarLayer();
+}
+
+function showLatest(){
+ if(!radarFrames.length)return;
+ stopHistory();
+ currentFrame=radarFrames.length-1;
+ document.getElementById("timeline").value=currentFrame;
+ updateRadarLayer();
+}
+
+function previousFrame(){
+ if(!radarFrames.length)return;
+ stopHistory();
+ currentFrame=Math.max(0,currentFrame-1);
+ document.getElementById("timeline").value=currentFrame;
+ updateRadarLayer();
+}
+
+function nextFrame(){
+ if(!radarFrames.length)return;
+ stopHistory();
+ currentFrame=Math.min(radarFrames.length-1,currentFrame+1);
+ document.getElementById("timeline").value=currentFrame;
+ updateRadarLayer();
+}
+
+function stopHistory(){
+ playing=false;
+ clearInterval(playTimer);
+ document.getElementById("playBtn").textContent="▶ Reproduzir";
+}
+
+function playHistory(){
+ if(!radarFrames.length){
+  status("historyStatus","O histórico ainda não está disponível.");
+  return;
+ }
+
+ if(playing){
+  stopHistory();
+  return;
+ }
+
+ if(currentFrame>=radarFrames.length-1)currentFrame=0;
+
+ playing=true;
+ document.getElementById("playBtn").textContent="⏸ Pausar";
+
+ playTimer=setInterval(()=>{
+  currentFrame++;
+  if(currentFrame>=radarFrames.length){
+   stopHistory();
+   return;
+  }
+  document.getElementById("timeline").value=currentFrame;
+  updateRadarLayer();
+ },1000);
+}
+
+/* FRONTEIRAS MUNICIPAIS */
+
+async function toggleMunicipal(){
+ const btn=document.getElementById("municipalBtn");
+
+ if(municipalVisible){
+  if(municipalLayer)map.removeLayer(municipalLayer);
+  municipalLayer=null;
+  municipalVisible=false;
+  btn.textContent="🟢 Fronteiras: OFF";
+  btn.classList.remove("active");
+  return;
+ }
+
+ btn.textContent="Carregando divisões...";
+ btn.disabled=true;
+
+ try{
+  const url=
+   "https://cdn.jsdelivr.net/gh/henriquemalvar/br-geojson@main/dist/municipios/all.geojson";
+
+  const data=await fetchJSON(url,25000);
+
+  if(!data.features||!data.features.length){
+   throw new Error("Dados municipais vazios.");
+  }
+
+  municipalLayer=L.geoJSON(data,{
+   style:{
+    color:"#00e878",
+    weight:1,
+    opacity:.8,
+    fillOpacity:0,
+    interactive:false
+   }
+  }).addTo(map);
+
+  municipalVisible=true;
+  btn.textContent="🟢 Fronteiras: ON";
+  btn.classList.add("active");
+
+ }catch(error){
+  console.error(error);
+  btn.textContent="🟢 Fronteiras: OFF";
+  alert("Não foi possível carregar as fronteiras municipais. Tente novamente.");
+ }finally{
+  btn.disabled=false;
+ }
+}
+
+/* ESCOLHA DE CIDADES */
+
+async function searchCity(){
+ const name=document.getElementById("cityInput").value.trim();
+ const results=document.getElementById("cityResults");
+
+ if(name.length<2){
+  status("cityStatus","Digite pelo menos duas letras.");
+  return;
+ }
+
+ results.innerHTML="";
+ status("cityStatus","Pesquisando cidades...");
+
+ try{
+  const url=
+   "https://geocoding-api.open-meteo.com/v1/search?name="+
+   encodeURIComponent(name)+
+   "&count=10&language=pt&format=json";
+
+  const data=await fetchJSON(url);
+
+  if(!data.results||!data.results.length){
+   status("cityStatus","Nenhuma cidade encontrada.");
+   return;
+  }
+
+  data.results.forEach(city=>{
+   const button=document.createElement("button");
+   button.textContent=
+    city.name+" - "+(city.admin1||city.country||"");
+   button.onclick=()=>chooseCity(city);
+   results.appendChild(button);
+  });
+
+  status("cityStatus","Escolha uma das cidades encontradas.");
+
+ }catch(error){
+  console.error(error);
+  status("cityStatus","Erro na busca. Verifique sua conexão.");
+ }
+}
+
+function chooseCity(city){
+ selectedCity={
+  name:city.name,
+  admin1:city.admin1||"",
+  latitude:city.latitude,
+  longitude:city.longitude
+ };
+
+ document.getElementById("cityResults").innerHTML="";
+
+ status("cityStatus",
+  "Localização selecionada: "+selectedCity.name+
+  (selectedCity.admin1?", "+selectedCity.admin1:""));
+
+ map.setView([
+  selectedCity.latitude,
+  selectedCity.longitude
+ ],8);
+
+ loadSkew();
+}
+
+function goToCity(){
+ map.setView([
+  selectedCity.latitude,
+  selectedCity.longitude
+ ],8);
+}
+
+document.getElementById("cityInput").addEventListener("keydown",e=>{
+ if(e.key==="Enter")searchCity();
+});
+
+/* DIAGRAMA SKEW-T */
+
+function drawSkew(data){
+ const canvas=document.getElementById("skewCanvas");
+ const ctx=canvas.getContext("2d");
+
+ const width=canvas.clientWidth;
+ const height=canvas.clientHeight;
+ const dpr=window.devicePixelRatio||1;
+
+ canvas.width=width*dpr;
+ canvas.height=height*dpr;
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+
+ ctx.fillStyle="#061927";
+ ctx.fillRect(0,0,width,height);
+
+ const left=48,right=15,top=30,bottom=45;
+ const w=width-left-right;
+ const h=height-top-bottom;
+
+ const pressures=PRESSURES.filter(p=>
+  data["temperature_"+p+"hPa"]?.[0]!=null
+ );
+
+ if(pressures.length<5){
+  throw new Error("Dados insuficientes para desenhar o diagrama.");
+ }
+
+ const temperatures=pressures.map(p=>
+  data["temperature_"+p+"hPa"][0]
+ );
+ const dewpoints=pressures.map(p=>
+  data["dew_point_"+p+"hPa"]?.[0]
+ );
+
+ const minT=-70,maxT=45;
+ const minP=100,maxP=1000;
+
+ function x(temp,p){
+  const logP=Math.log(maxP/p)/Math.log(maxP/minP);
+  return left+
+   ((temp+35*logP-minT)/(maxT-minT))*w;
+ }
+
+ function y(p){
+  return top+
+   (Math.log(maxP/p)/Math.log(maxP/minP))*h;
+ }
+
+ ctx.strokeStyle="#344c60";
+ ctx.lineWidth=1;
+
+ for(let p=100;p<=1000;p+=50){
+  const yy=y(p);
+  ctx.beginPath();
+  ctx.moveTo(left,yy);
+  ctx.lineTo(width-right,yy);
+  ctx.stroke();
+
+  if(p%100===0||p===925||p===850||p===700||p===500){
+   ctx.fillStyle="#bdcddd";
+   ctx.font="11px Arial";
+   ctx.textAlign="right";
+   ctx.fillText(p,left-7,yy+4);
+  }
+ }
+
+ for(let t=-70;t<=40;t+=10){
+  ctx.beginPath();
+  ctx.moveTo(x(t,1000),top);
+  ctx.lineTo(x(t,100),height-bottom);
+  ctx.stroke();
+
+  ctx.fillStyle="#bdcddd";
+  ctx.textAlign="center";
+  ctx.fillText(t+"°",x(t,1000),top-9);
+ }
+
+ function drawLine(values,color){
+  ctx.beginPath();
+  let started=false;
+
+  pressures.forEach((p,i)=>{
+   const value=values[i];
+   if(value==null||!Number.isFinite(value))return;
+
+   const xx=x(value,p);
+   const yy=y(p);
+
+   if(!started){
+    ctx.moveTo(xx,yy);
+    started=true;
+   }else{
+    ctx.lineTo(xx,yy);
+   }
+  });
+
+  ctx.strokeStyle=color;
+  ctx.lineWidth=3;
+  ctx.stroke();
+ }
+
+ drawLine(temperatures,"#ff5757");
+ drawLine(dewpoints,"#39d99b");
+
+ ctx.fillStyle="#bdcddd";
+ ctx.font="12px Arial";
+ ctx.textAlign="center";
+ ctx.fillText("Temperatura (°C)",left+w/2,height-8);
+
+ const get=(variable,p)=>{
+  const value=data[variable+"_"+p+"hPa"]?.[0];
+  return value==null?"--":value.toFixed(1)+" °C";
+ };
+
+ document.getElementById("temp850").textContent=get("temperature",850);
+ document.getElementById("temp500").textContent=get("temperature",500);
+ document.getElementById("dew850").textContent=get("dew_point",850);
+ document.getElementById("dew500").textContent=get("dew_point",500);
+}
+
+async function loadSkew(){
+ const city=selectedCity;
+ status("skewStatus","Consultando perfil atmosférico...");
+
+ try{
+  const variables=[];
+
+  PRESSURES.forEach(p=>{
+   variables.push("temperature_"+p+"hPa");
+   variables.push("dew_point_"+p+"hPa");
+  });
+
+  const url=
+   "https://api.open-meteo.com/v1/forecast?latitude="+
+   city.latitude+
+   "&longitude="+city.longitude+
+   "&hourly="+variables.join(",")+
+   "&forecast_days=2&timezone=auto";
+
+  const data=await fetchJSON(url,15000);
+
+  if(!data.hourly||!data.hourly.time.length){
+   throw new Error("Perfil atmosférico indisponível.");
+  }
+
+  const offset=Number(document.getElementById("skewTime").value);
+  const now=new Date();
+  const target=new Date(now.getTime()+offset*3600000);
+
+  let index=0;
+  let difference=Infinity;
+
+  data.hourly.time.forEach((time,i)=>{
+   const d=Math.abs(new Date(time).getTime()-target.getTime());
+   if(d<difference){
+    difference=d;
+    index=i;
+   }
+  });
+
+  const profile={};
+
+  variables.forEach(variable=>{
+   profile[variable]=[
+    data.hourly[variable]?.[index]??null
+   ];
+  });
+
+  drawSkew(profile);
+
+  status("skewStatus",
+   "Perfil atmosférico: "+city.name+
+   " • "+data.hourly.time[index]);
+
+ }catch(error){
+  console.error(error);
+  status("skewStatus",
+   "Não foi possível obter o perfil atmosférico. Tente novamente.");
+ }
+}
+
+/* REDIMENSIONAMENTO */
+
+window.addEventListener("resize",()=>{
+ if(map)setTimeout(()=>map.invalidateSize(),200);
+ if(selectedCity)loadSkew();
+});
+
+/* INICIALIZAÇÃO */
+
+function initializeApp(){
+ try{
+  initializeMap();
+  refreshRadar();
+  loadSkew();
+ }catch(error){
+  console.error(error);
+  status("radarStatus","Erro ao iniciar o mapa. Recarregue a página.");
+ }
+}
+
+window.addEventListener("load",initializeApp);
+</script>
+</body>
+</html>
